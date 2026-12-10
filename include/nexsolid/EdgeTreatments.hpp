@@ -14,7 +14,7 @@ namespace nexsolid {
 // Operations use a deep geometry/topology copy, preserving the input even on
 // failure. Invalid arguments throw std::invalid_argument; OCCT failures and
 // invalid results throw std::runtime_error with the operation name.
-// Success returns a valid shape containing one positive-volume solid.
+// Success returns one valid positive-volume solid suitable for another edge treatment.
 // This does not guarantee success for arbitrary radii or difficult geometry.
 TopoDS_Shape filletEdges(const TopoDS_Shape& solid,
                         const std::vector<TopoDS_Edge>& edges,

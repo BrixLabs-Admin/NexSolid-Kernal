@@ -4,6 +4,7 @@
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepTools.hxx>
+#include <BRep_Tool.hxx>
 #include <BRep_Builder.hxx>
 #include <GProp_GProps.hxx>
 #include <Standard_Failure.hxx>
@@ -46,6 +47,22 @@ std::vector<TopoDS_Edge> allEdges(const TopoDS_Shape& shape) {
     std::vector<TopoDS_Edge> edges;
     for (int i = 1; i <= map.Extent(); ++i) edges.push_back(TopoDS::Edge(map(i)));
     return edges;
+}
+
+// Locate untouched vertical edges by geometry so the second edit also tests
+// selection on the returned topology, independent of OCCT enumeration order.
+TopoDS_Edge verticalCorner(const TopoDS_Shape& shape, double xy) {
+    for (const auto& edge : allEdges(shape)) {
+        TopoDS_Vertex first, last;
+        TopExp::Vertices(edge, first, last);
+        if (first.IsNull() || last.IsNull()) continue;
+        const auto a = BRep_Tool::Pnt(first);
+        const auto b = BRep_Tool::Pnt(last);
+        if (std::abs(a.X()-xy) < 1e-6 && std::abs(a.Y()-xy) < 1e-6 &&
+            std::abs(b.X()-xy) < 1e-6 && std::abs(b.Y()-xy) < 1e-6 &&
+            std::abs(std::abs(a.Z()-b.Z())-10.0) < 1e-6) return edge;
+    }
+    throw std::runtime_error("Expected an untouched vertical corner edge.");
 }
 
 std::string snapshot(const TopoDS_Shape& shape) {
@@ -109,6 +126,22 @@ int main() {
             detached(chamfer);
             near(volume(chamfer), 1000.0 - 0.5 * size * size * 10.0);
             require(snapshot(box) == original, "Successful operation changed the input.");
+        }
+
+        for (bool filletFirst : {true, false}) {
+            const auto corner = verticalCorner(box, 0.0);
+            const auto first = filletFirst ? nexsolid::filletEdges(box, {corner}, 1.0)
+                                           : nexsolid::chamferEdges(box, {corner}, 1.0);
+            const auto firstSnapshot = snapshot(first);
+            const auto opposite = verticalCorner(first, 10.0);
+            const auto second = filletFirst ? nexsolid::chamferEdges(first, {opposite}, 1.0)
+                                            : nexsolid::filletEdges(first, {opposite}, 1.0);
+            require(first.ShapeType() == TopAbs_SOLID && second.ShapeType() == TopAbs_SOLID,
+                    "Edge treatments must return reusable solids.");
+            validReduction(second);
+            near(volume(second), 1000.0 - 10.0 * (1.0 - pi / 4.0) - 5.0);
+            require(snapshot(first) == firstSnapshot && snapshot(box) == original,
+                    "Chained edit modified an earlier solid.");
         }
 
         validReduction(nexsolid::filletEdges(box, edges, 1.0));
