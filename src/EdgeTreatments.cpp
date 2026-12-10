@@ -11,6 +11,7 @@
 #include <TopExp.hxx>
 #include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
+#include <TopoDS_Iterator.hxx>
 
 #include <cmath>
 #include <stdexcept>
@@ -78,14 +79,25 @@ TopoDS_Shape applyTreatment(const TopoDS_Shape& solid,
                                      std::to_string(size) + ".");
         }
 
-        const TopoDS_Shape result = builder.Shape();
+        TopoDS_Shape result = builder.Shape();
         if (result.IsNull() || !BRepCheck_Analyzer(result).IsValid()) {
             throw std::runtime_error(failure + "OCCT returned an invalid shape.");
         }
-        TopTools_IndexedMapOfShape solids;
-        TopExp::MapShapes(result, TopAbs_SOLID, solids);
+        // Some OCCT versions wrap the solid in one or more compounds.
+        // Only unwrap singleton containers, preserving location and orientation.
+        while (result.ShapeType() == TopAbs_COMPOUND) {
+            TopoDS_Iterator children(result);
+            if (!children.More()) break;
+            const TopoDS_Shape child = children.Value();
+            children.Next();
+            if (children.More()) break;
+            result = child;
+        }
+        if (result.ShapeType() != TopAbs_SOLID) {
+            throw std::runtime_error(failure + "expected a single solid result.");
+        }
         const double resultVolume = solidVolume(result);
-        if (solids.Extent() != 1 || !std::isfinite(resultVolume) || resultVolume <= 0.0) {
+        if (!std::isfinite(resultVolume) || resultVolume <= 0.0) {
             throw std::runtime_error(failure + "result is not one positive-volume solid.");
         }
         return result;
